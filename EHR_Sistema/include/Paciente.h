@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "SOFA.h"
+#include "NEWS2.h"
 
 // ============================================================
 //  Paciente.h  –  Modelo de dominio principal
@@ -42,7 +43,21 @@ struct Paciente {
 
     // Parametros clinicos para calcular el SOFA automaticamente.
     // Si sofaParams.medido == true, scoreSOFA = SOFA::total(sofaParams).
+    // El SOFA solo se exige a pacientes en UCI; en el resto queda "no medido".
     ParametrosSOFA sofaParams;
+
+    // Signos vitales (se toman a todos): base del NEWS2 y del desempate en triaje
+    SignosVitales signos;
+
+    // true si hay un SOFA real (calculado o ingresado manualmente en datos antiguos)
+    bool sofaDisponible() const { return sofaParams.medido || scoreSOFA > 0; }
+
+    // NEWS2 del paciente, o -1 si no se midieron los signos vitales
+    int news2() const { return signos.medido ? NEWS2::total(signos) : -1; }
+
+    // Valor usado para desempatar en el heap. Sin signos medidos se asume 5
+    // (umbral de riesgo medio): hay que evaluarlo, no se puede dar por sano.
+    int urgenciaNEWS2() const { return signos.medido ? NEWS2::total(signos) : 5; }
 
     // Recalcula scoreSOFA si hay parametros clinicos medidos
     void recalcularSOFA() {

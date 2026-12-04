@@ -2,6 +2,7 @@
 #include <deque>
 #include <string>
 #include <ctime>
+#include <mutex>
 #include "Serializador.h"
 
 // ================================================================
@@ -29,6 +30,7 @@ private:
     static const size_t MAXIMO = 300;
     std::deque<Evento> eventos;
     long long siguiente = 1;
+    mutable std::mutex mtx;   // la escriben el servidor HTTP y el hilo de la cola de sincronización
 
     static std::string ahora() {
         std::time_t t = std::time(nullptr);
@@ -39,6 +41,7 @@ private:
 
 public:
     long long agregar(Evento e) {
+        std::lock_guard<std::mutex> lock(mtx);
         e.id   = siguiente++;
         e.hora = ahora();
         eventos.push_back(e);
@@ -46,10 +49,11 @@ public:
         return e.id;
     }
 
-    long long ultimoId() const { return siguiente - 1; }
+    long long ultimoId() const { std::lock_guard<std::mutex> lock(mtx); return siguiente - 1; }
 
     std::string exportarJson(long long desde) const {
-        std::string s = "{\"ultimo\":" + std::to_string(ultimoId()) + ",\"eventos\":[";
+        std::lock_guard<std::mutex> lock(mtx);
+        std::string s = "{\"ultimo\":" + std::to_string(siguiente - 1) + ",\"eventos\":[";   // sin ultimoId(): ya tenemos el lock
         bool primero = true;
         for (const auto& e : eventos) {
             if (e.id <= desde) continue;

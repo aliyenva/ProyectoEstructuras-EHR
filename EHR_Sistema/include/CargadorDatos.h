@@ -111,7 +111,8 @@ public:
 
         archivo << "idPaciente,nombre,tipoSangre,nivelTriage,scoreSOFA,enUCI,alergias,"
                    "edad,diagnostico,sofaMedido,pao2fio2,ventilado,plaquetas,bilirrubina,"
-                   "pam,vasopresor,glasgow,creatinina\n";
+                   "pam,vasopresor,glasgow,creatinina,"
+                   "signosMedidos,sistolica,saturacion,fc,fr,temperatura,oxigeno,alerta\n";
         for (const Paciente& p : lista) {
             std::string alerg;
             for (size_t i = 0; i < p.alergias.size(); i++) {
@@ -131,7 +132,12 @@ public:
                     << (p.sofaParams.ventilado ? "true" : "false") << ","
                     << p.sofaParams.plaquetas << "," << p.sofaParams.bilirrubina << ","
                     << p.sofaParams.pam << "," << p.sofaParams.vasopresor << ","
-                    << p.sofaParams.glasgow << "," << p.sofaParams.creatinina << "\n";
+                    << p.sofaParams.glasgow << "," << p.sofaParams.creatinina << ","
+                    << (p.signos.medido ? "true" : "false") << ","
+                    << p.signos.sistolica << "," << p.signos.saturacion << ","
+                    << p.signos.fc << "," << p.signos.fr << "," << p.signos.temperatura << ","
+                    << (p.signos.oxigeno ? "true" : "false") << ","
+                    << (p.signos.alerta ? "true" : "false") << "\n";
         }
         return true;
     }
@@ -193,6 +199,19 @@ private:
             p.sofaParams.glasgow     = (int)num(16, 15);
             p.sofaParams.creatinina  = num(17, 0.8);
             p.recalcularSOFA();
+        }
+        // 18 signosMedidos, 19 sistolica, 20 saturacion, 21 fc, 22 fr,
+        // 23 temperatura, 24 oxigeno, 25 alerta
+        if (campos.size() > 18) {
+            auto si = [&](size_t i) { return i < campos.size() && (campos[i] == "true" || campos[i] == "1"); };
+            p.signos.medido      = si(18);
+            p.signos.sistolica   = (int)num(19, 0);
+            p.signos.saturacion  = (int)num(20, 0);
+            p.signos.fc          = (int)num(21, 0);
+            p.signos.fr          = (int)num(22, 0);
+            p.signos.temperatura = num(23, 0);
+            p.signos.oxigeno     = si(24);
+            p.signos.alerta      = campos.size() > 25 ? si(25) : true;
         }
         return p;
     }

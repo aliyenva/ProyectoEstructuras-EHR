@@ -12,7 +12,7 @@
 //
 //  Prioridad compuesta:
 //    1. nivelTriage más bajo = más urgente (Nivel 1 > Nivel 5)
-//    2. Desempate: mayor scoreSOFA
+//    2. Desempate: mayor NEWS2 (signos vitales; sin medir = 5)
 //    3. Desempate final: idPaciente lexicográfico
 //
 //  Complejidad:
@@ -47,8 +47,9 @@ private:
     static bool masUrgente(const EntradaTriage& a, const EntradaTriage& b) {
         if (a.prioridad != b.prioridad)
             return a.prioridad < b.prioridad;          // nivelTriage más bajo
-        if (a.paciente.scoreSOFA != b.paciente.scoreSOFA)
-            return a.paciente.scoreSOFA > b.paciente.scoreSOFA; // SOFA más alto
+        // Desempate: mayor NEWS2 (signos vitales). Sin signos medidos se asume 5.
+        int ua = a.paciente.urgenciaNEWS2(), ub = b.paciente.urgenciaNEWS2();
+        if (ua != ub) return ua > ub;
         return a.paciente.idPaciente < b.paciente.idPaciente;
     }
 
@@ -191,13 +192,13 @@ public:
         }
         std::cout << "  Cola de Prioridad – Triage (Max-Heap)\n";
         std::cout << "  ┌──────┬──────────────┬────────────────────┬────────┬───────┐\n";
-        std::cout << "  │ Pos  │ ID           │ Nombre             │ Triage │ SOFA  │\n";
+        std::cout << "  │ Pos  │ ID           │ Nombre             │ Triage │ NEWS2 │\n";
         std::cout << "  ├──────┼──────────────┼────────────────────┼────────┼───────┤\n";
         for (int i = 0; i < static_cast<int>(heap.size()); i++) {
             const Paciente& p = heap[i].paciente;
-            printf("  │ %-4d │ %-12s │ %-18s │   %-4d │ %-5.1f │\n",
-                   i, p.idPaciente.c_str(), p.nombre.c_str(),
-                   p.nivelTriage, p.scoreSOFA);
+            printf("  │ %-4d │ %-12s │ %-18s │   %-4d │ %-5s │\n",
+                   i, p.idPaciente.c_str(), p.nombre.c_str(), p.nivelTriage,
+                   p.signos.medido ? std::to_string(p.news2()).c_str() : "-");
         }
         std::cout << "  └──────┴──────────────┴────────────────────┴────────┴───────┘\n";
         std::cout << "  ► Siguiente en atender: " << heap[0].paciente.nombre
@@ -229,12 +230,13 @@ public:
                    + ",\"id\":" + Out::q(p.idPaciente)
                    + ",\"nombre\":" + Out::q(p.nombre)
                    + ",\"nivelTriage\":" + std::to_string(p.nivelTriage)
-                   + ",\"sofa\":" + Out::num(p.scoreSOFA)
+                   + ",\"news2\":" + (p.signos.medido ? std::to_string(p.news2()) : std::string("null"))
+                   + ",\"urgencia\":" + std::to_string(p.urgenciaNEWS2())
                    + ",\"enUCI\":" + Out::boolean(p.enUCI) + "}";
         }
         items += "]";
         return "{\"tamanio\":" + std::to_string(heap.size())
-            + ",\"criterio\":\"menor nivelTriage; desempate mayor SOFA; luego id\""
+            + ",\"criterio\":\"menor nivelTriage; desempate mayor NEWS2 (sin medir = 5); luego id\""
             + ",\"intercambiosTotales\":" + std::to_string(intercambiosTotales)
             + ",\"movimientos\":" + movimientosJson()
             + ",\"items\":" + items + "}";

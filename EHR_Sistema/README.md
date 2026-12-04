@@ -1,7 +1,18 @@
 # EHR · Plataforma de Salud Digital
 
-Backend C++17 (Árbol Rojo-Negro, Hash lineal, Max-Heap, Grafo, MongoDB) con interfaz web.
-Sin dependencias externas: el `.exe` incluye su propio servidor HTTP (WinSock2) y sirve la carpeta `web/`.
+![CI](https://github.com/aliyenva/ProyectoEstructuras-EHR/actions/workflows/ci.yml/badge.svg)
+
+Proyecto final de Estructuras de Datos II. Backend en C++17 con interfaz web y de consola, sin dependencias externas: el `.exe` incluye su propio servidor HTTP (WinSock2) y sirve la carpeta `web/`.
+
+| Estructura / componente | Archivo | Uso |
+|---|---|---|
+| Tabla hash dinámica (linear hashing) | `include/TablaHash.h` | Expediente por ID en O(1) |
+| Árbol B+ (orden 4, hojas enlazadas) | `include/ArbolBPlus.h` | Índice ordenado de IDs y consultas por rango |
+| Árbol Rojo-Negro | `include/ArbolRojoNegro.h` | Ranking de UCI por SOFA |
+| Max-Heap | `include/ColaPrioridad.h` | Cola de triaje |
+| Grafo dirigido ponderado | `include/Grafo.h` | Derivaciones entre centros (Dijkstra, BFS) |
+| Cola de mensajes productor-consumidor | `include/ColaMensajes.h` | Sincronización asincrónica con MongoDB |
+| MongoDB en la nube | `include/MongoAPI.h` | Persistencia (colección `pacientes_ehr`) |
 
 ## Compilar (MinGW / MSYS2 ucrt64)
 
@@ -16,6 +27,23 @@ Comando equivalente:
 g++ -std=c++17 -Wall -O2 -Iinclude src\main.cpp -o build\ehr_sistema.exe -lwinhttp -lws2_32
 ```
 
+## Pruebas
+
+```powershell
+.\pruebas.ps1
+```
+
+Compila y ejecuta `tests/pruebas.cpp`: 8 suites (SOFA, NEWS2, hash, Rojo-Negro, heap, grafo, B+, cola de mensajes) con más de 1100 verificaciones, incluidas invariantes tras miles de operaciones aleatorias. No necesita red.
+
+## Integración continua
+
+`.github/workflows/ci.yml` corre en cada push o pull request a `main`: compila con `-Werror`, ejecuta las pruebas y publica `EHR_Sistema.zip` (ejecutable + web + datos) como artefacto. Al crear una etiqueta `v*` también publica un Release:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
 ## Ejecutar
 
 | Modo | Comando |
@@ -27,35 +55,35 @@ Opciones: `--port 8090` (otro puerto), `--web <ruta>` (carpeta del frontend; por
 El servidor solo escucha en `127.0.0.1`. Ejecute siempre desde `build\` (lee `data\pacientes.csv`).
 Si el puerto 8080 está ocupado, use `--port`.
 
-## SOFA automático
+## Signos vitales (NEWS2) y SOFA
 
-El score SOFA ya no se escribe a mano: se calcula con seis parámetros clínicos (PaO₂/FiO₂ con ventilación,
-plaquetas, bilirrubina, PAM/vasopresores, Glasgow, creatinina), 0-4 puntos por sistema, total 0-24
-(`include/SOFA.h`). Aplica en consola y web. Los pacientes antiguos (CSV/Mongo sin parámetros) conservan su SOFA
-manual hasta que se editen y se active "Calcular SOFA con estos parámetros".
+- **Todos los pacientes**: signos vitales. Obligatorios presión sistólica, SpO₂ y frecuencia cardíaca;
+  opcionales frecuencia respiratoria y temperatura, más oxígeno suplementario y estado de alerta.
+  Con ellos se calcula el **NEWS2** (0-20, `include/NEWS2.h`), que **desempata la cola de triaje**
+  entre pacientes del mismo nivel. Sin signos medidos se asume NEWS2 = 5 (riesgo medio), nunca 0.
+- **Solo pacientes en UCI**: el **SOFA** (0-24, `include/SOFA.h`), calculado con PaO₂/FiO₂, plaquetas,
+  bilirrubina, PAM/vasopresores, Glasgow y creatinina. Es la clave del árbol Rojo-Negro.
+  Fuera de UCI el SOFA queda "no medido" (no se guarda como 0).
+- Orden del Max-Heap: nivel de triaje (1 primero) → mayor NEWS2 → ID.
+- Los pacientes antiguos (CSV/Mongo) aparecen "sin signos" hasta que se editen; los de UCI conservan su SOFA manual.
+
+## Sincronización asincrónica con MongoDB
+
+Cada alta, cambio o baja actualiza las estructuras en memoria, **encola** un mensaje y responde de inmediato. Un hilo trabajador envía los mensajes a MongoDB en orden FIFO, con hasta 3 reintentos. En la vista *Estructuras → Cola de mensajes* se puede pausar el consumidor para ver cómo se acumulan. Al salir del menú de consola, el programa espera a que la cola se vacíe.
 
 ## Interfaz web
 
-- **Gestión clínica**: alta/edición/baja, buscador (por Tabla Hash, o por Árbol Rojo-Negro; solo UCI),
-  con pasos, comparaciones y tiempo en µs. Cada operación muestra su efecto en las estructuras.
+- **Registro de pacientes**: formulario en dos columnas con validación de campos obligatorios, NEWS2 en vivo y SOFA solo para UCI.
+- **Expedientes**: buscador por Tabla Hash, Árbol B+ o Árbol Rojo-Negro (solo UCI), con pasos, comparaciones y tiempo en µs; edición y baja.
 - **Triaje**: cola del Max-Heap, despacho con flujo paso a paso, cambio de nivel con reubicación.
-- **Estructuras de datos**: árbol Rojo-Negro (colores, altura, altura negra, balance, recorridos animados),
-  Hash lineal (buckets, colisiones, carga, splits), Max-Heap (árbol y arreglo, intercambios),
-  Grafo de derivaciones (editable, ruta más corta, alcanzables, derivar pacientes; solo en memoria).
-- **Barra superior**: estado del backend C++ y de MongoDB, última petición, y bitácora de peticiones y sincronizaciones.
+- **Estructuras de datos**: Rojo-Negro (colores, alturas, recorridos animados), Hash (buckets, colisiones, carga, splits), Max-Heap (árbol y arreglo), Grafo (editable, ruta más corta, derivaciones), Árbol B+ (nodos, hojas enlazadas, consulta por rango) y Cola de mensajes.
+- **Barra superior**: estado del backend y de MongoDB, última petición y bitácora.
 
-Enlaces directos: `#triaje`, `#estructuras/arbol|hash|heap|grafo`.
+Enlaces directos: `#registro`, `#expedientes`, `#triaje`, `#estructuras/arbol|hash|heap|grafo|bplus|cola`.
 
 ## API (JSON)
 
-`GET /api/estado` · `GET|POST /api/pacientes` · `GET|PUT|DELETE /api/pacientes/{id}?via=hash|arbol[&sofa=x]` ·
-`POST /api/sofa/calcular` · `GET /api/triage` · `POST /api/triage/despachar` ·
-`GET /api/estructuras/{arbol|hash|heap}` · `GET /api/grafo` (+ `nodos`, `aristas`, `ruta`, `alcanzables`, `derivar`) ·
-`GET /api/eventos?desde=N` · `POST /api/nube/reconectar`.
-
-## Cambios en el backend
-
-- `ArbolRojoNegro`: corregida la búsqueda/eliminación (el árbol se ordena por `(SOFA, id)`; antes navegaba solo por id).
-  Eliminar y buscar por clave son O(log n); solo con el id se recorre el árbol en O(n).
-- `Paciente`: nuevos campos opcionales `edad`, `diagnostico` y parámetros SOFA (compatibles con datos existentes).
-- Llamadas a MongoDB con timeouts (5-15 s) y registro en la bitácora.
+`GET /api/estado` · `GET|POST /api/pacientes` · `GET|PUT|DELETE /api/pacientes/{id}?via=hash|bplus|arbol[&sofa=x]` ·
+`POST /api/sofa/calcular` · `POST /api/news2/calcular` · `GET /api/triage` · `POST /api/triage/despachar` ·
+`GET /api/estructuras/{arbol|hash|heap|bplus|cola}` · `GET /api/indice/rango?desde=&hasta=` · `POST /api/cola/pausar` ·
+`GET /api/grafo` (+ `nodos`, `aristas`, `ruta`, `alcanzables`, `derivar`) · `GET /api/eventos?desde=N` · `POST /api/nube/reconectar`.

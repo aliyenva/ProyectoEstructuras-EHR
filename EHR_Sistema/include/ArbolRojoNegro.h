@@ -419,8 +419,35 @@ private:
         if (colorOriginal == NEGRO) repararEliminacion(x);
     }
 
+    // Devuelve la altura negra del subárbol, o -1 si se viola alguna propiedad
+    int verificarRec(NodoRN* n, const Paciente* min, const Paciente* max, std::string& err) const {
+        if (n == NIL) return 1;
+        if (n->color == ROJO && (n->izq->color == ROJO || n->der->color == ROJO)) {
+            err = "nodo rojo con hijo rojo (" + n->dato.idPaciente + ")"; return -1;
+        }
+        if ((min && comparar(n->dato, *min) <= 0) || (max && comparar(n->dato, *max) >= 0)) {
+            err = "orden BST violado en " + n->dato.idPaciente; return -1;
+        }
+        if (n->izq != NIL && n->izq->padre != n) { err = "puntero padre incorrecto"; return -1; }
+        if (n->der != NIL && n->der->padre != n) { err = "puntero padre incorrecto"; return -1; }
+        int bi = verificarRec(n->izq, min, &n->dato, err);
+        if (bi < 0) return -1;
+        int bd = verificarRec(n->der, &n->dato, max, err);
+        if (bd < 0) return -1;
+        if (bi != bd) { err = "altura negra distinta bajo " + n->dato.idPaciente; return -1; }
+        return bi + (n->color == NEGRO ? 1 : 0);
+    }
+
 public:
     long rotaciones() const { return rotaciones_; }
+
+    // ── Verifica las propiedades Rojo-Negro (usado por las pruebas) ──
+    //  1. raíz negra · 2. sin rojos consecutivos · 3. misma altura negra
+    //  en todos los caminos · 4. orden BST por (SOFA, id) · 5. padres correctos
+    bool verificar(std::string& err) const {
+        if (raiz != NIL && raiz->color != NEGRO) { err = "la raiz no es negra"; return false; }
+        return verificarRec(raiz, nullptr, nullptr, err) >= 0;
+    }
 
     // ── Exportacion JSON para el visualizador ────────────────────
     //  Arbol anidado + recorridos + metricas (altura, altura negra)

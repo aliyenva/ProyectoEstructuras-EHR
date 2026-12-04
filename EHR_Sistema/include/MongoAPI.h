@@ -141,7 +141,15 @@ inline std::string toJson(const Paciente& p) {
       << "\"pam\":"           << p.sofaParams.pam         << ","
       << "\"vasopresor\":"    << p.sofaParams.vasopresor  << ","
       << "\"glasgow\":"       << p.sofaParams.glasgow     << ","
-      << "\"creatinina\":"    << p.sofaParams.creatinina  << "}";
+      << "\"creatinina\":"    << p.sofaParams.creatinina  << ","
+      << "\"signosMedidos\":" << (p.signos.medido ? "true" : "false") << ","
+      << "\"sistolica\":"     << p.signos.sistolica   << ","
+      << "\"saturacion\":"    << p.signos.saturacion  << ","
+      << "\"fc\":"            << p.signos.fc          << ","
+      << "\"fr\":"            << p.signos.fr          << ","
+      << "\"temperatura\":"   << p.signos.temperatura << ","
+      << "\"oxigeno\":"       << (p.signos.oxigeno ? "true" : "false") << ","
+      << "\"alerta\":"        << (p.signos.alerta ? "true" : "false") << "}";
     return o.str();
 }
 
@@ -190,6 +198,16 @@ inline Paciente toPaciente(const std::string& jsonRaw) {
     p.sofaParams.glasgow     = (int)numOpt(j, "glasgow",    15);
     p.sofaParams.creatinina  = numOpt(j, "creatinina",  0.8);
     p.recalcularSOFA();
+
+    // Signos vitales (opcionales en registros antiguos)
+    p.signos.medido      = getBool(j, "signosMedidos");
+    p.signos.sistolica   = (int)numOpt(j, "sistolica",  0);
+    p.signos.saturacion  = (int)numOpt(j, "saturacion", 0);
+    p.signos.fc          = (int)numOpt(j, "fc",         0);
+    p.signos.fr          = (int)numOpt(j, "fr",         0);
+    p.signos.temperatura = numOpt(j, "temperatura",     0);
+    p.signos.oxigeno     = getBool(j, "oxigeno");
+    p.signos.alerta      = (j.find("\"alerta\":") == std::string::npos) ? true : getBool(j, "alerta");
 
     // Alergias: "alergias":["a","b"]
     auto ap = j.find("\"alergias\":[");

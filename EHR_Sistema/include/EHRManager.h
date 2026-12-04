@@ -10,6 +10,10 @@
 #include "CargadorDatos.h"
 #include "Grafo.h"
 #include "EventLog.h"
+#include "ArbolBPlus.h"
+#include "ColaMensajes.h"
+#include <atomic>
+#include <mutex>
 
 // ================================================================
 //  EHRManager.h  –  Fachada del sistema EHR
@@ -20,7 +24,9 @@
 //    - ArbolRN      → SOLO pacientes con enUCI = true
 //                     (clave: scoreSOFA + id)
 //    - ColaPrioridad→ TODOS los pacientes (triage global)
-//    - MongoDB      → persistencia; se sincroniza en cada operación
+//    - ArbolBPlus   → TODOS los IDs ordenados (índice; consultas por rango)
+//    - MongoDB      → persistencia; cada cambio se envía de forma
+//                     ASINCRÓNICA mediante ColaMensajes (productor-consumidor)
 //    - Grafo        → red de derivaciones (solo en memoria)
 //
 //  El SOFA se calcula automaticamente a partir de los parametros
@@ -29,14 +35,33 @@
 
 class EHRManager {
 private:
-    TablaHash      hashPacientes;
-    ArbolRojoNegro arbolUCI;
-    ColaPrioridad  colaTriage;
-    MongoAPI       mongoAPI;
-    Grafo          grafoDerivaciones;
-    EventLog       bitacora;
-    bool           nubeActiva;
-    bool           ultimoSyncOk;
+    TablaHash         hashPacientes;
+    ArbolRojoNegro    arbolUCI;
+    ColaPrioridad     colaTriage;
+    ArbolBPlus        indiceIds;          // índice ordenado por ID (consultas por rango)
+    MongoAPI          mongoAPI;
+    Grafo             grafoDerivaciones;
+    EventLog          bitacora;
+    std::atomic<bool> nubeActiva;
+    std::atomic<bool> ultimoSyncOk;
+    std::mutex        mongoMtx;           // MongoAPI la usan el hilo de la cola y la reconexión
+    // Declarada al final: se destruye primero y drena la cola mientras
+    // mongoAPI y bitacora todavía existen.
+    ColaMensajes      colaSync;
+
+    // ── Consumidor de la cola: envía un mensaje a MongoDB ────────
+    //    Corre en el hilo trabajador de ColaMensajes (no en el del usuario).
+    bool enviarMensaje(MensajeSync& m) {
+        std::lock_guard<std::mutex> lock(mongoMtx);
+        bool ok = false;
+        if      (m.tipo == "INSERT") { mongoAPI.insertar(m.paciente); ok = mongoAPI.ultimoCodigo >= 200 && mongoAPI.ultimoCodigo < 300; }
+        else if (m.tipo == "UPDATE") ok = mongoAPI.actualizar(m.paciente);
+        else if (m.tipo == "DELETE") ok = mongoAPI.eliminar(m.idPaciente);
+        m.codigo = (int)mongoAPI.ultimoCodigo;
+        registrarMongo(m.tipo + " " + m.idPaciente + " (mensaje #" + std::to_string(m.id)
+                       + ", intento " + std::to_string(m.intentos) + ")", ok);
+        return ok;
+    }
 
     // ── Registra la ultima llamada a Mongo en la bitacora ─────────
     void registrarMongo(const std::string& operacion, bool ok) {
@@ -53,29 +78,22 @@ private:
         ultimoSyncOk = ok;
     }
 
-    // ── Sincronizar inserción con MongoDB ─────────────────────────
-    std::string sincronizarInsercion(Paciente& p) {
-        if (!nubeActiva) return "";
-        std::string id = mongoAPI.insertar(p);
-        // Exito = HTTP 2xx (la API puede no devolver el _id en el cuerpo)
-        registrarMongo("INSERT " + p.idPaciente,
-                       mongoAPI.ultimoCodigo >= 200 && mongoAPI.ultimoCodigo < 300);
-        if (!id.empty()) p.mongoId = id;
-        return id;
+    // ── Productor: cada cambio se ENCOLA y la operación responde de
+    //    inmediato; el hilo de la cola lo envía a MongoDB después.
+    //    Sin conexión a la nube no se encola (modo local).
+    void sincronizarInsercion(const Paciente& p) {
+        if (nubeActiva) colaSync.encolar("INSERT", p);
     }
 
-    // ── Sincronizar actualización con MongoDB ─────────────────────
     void sincronizarActualizacion(const Paciente& p) {
-        if (!nubeActiva) return;
-        bool ok = mongoAPI.actualizar(p);
-        registrarMongo("UPDATE " + p.idPaciente, ok);
+        if (nubeActiva) colaSync.encolar("UPDATE", p);
     }
 
-    // ── Sincronizar eliminación con MongoDB ───────────────────────
     void sincronizarEliminacion(const std::string& idPaciente) {
         if (!nubeActiva) return;
-        bool ok = mongoAPI.eliminar(idPaciente);
-        registrarMongo("DELETE " + idPaciente, ok);
+        Paciente p;
+        p.idPaciente = idPaciente;
+        colaSync.encolar("DELETE", p);
     }
 
 public:
@@ -92,7 +110,7 @@ public:
         std::cout << "  ╚══════════════════════════════════════════╝\n\n";
 
         nubeActiva   = mongoAPI.estaConectado();
-        ultimoSyncOk = nubeActiva;
+        ultimoSyncOk = nubeActiva.load();
         registrarMongo("CONEXION inicial", nubeActiva);
         if (nubeActiva)
             std::cout << "  [EHR] Estado de nube: ✔ CONECTADO\n";
@@ -102,10 +120,17 @@ public:
         auto resultado = CargadorDatos::cargar(
             hashPacientes, arbolUCI, colaTriage, mongoAPI);
 
+        // Índice B+: se construye con los IDs ya cargados en el hash
+        for (const Paciente& p : hashPacientes.todos()) indiceIds.insertar(p.idPaciente, p.nombre);
+
+        // Arranca el consumidor de la cola de sincronización
+        colaSync.iniciar([this](MensajeSync& m) { return enviarMensaje(m); });
+
         Evento e;
         e.tipo = "sistema"; e.estructura = "sistema"; e.ok = true;
         e.mensaje = "Sistema listo: " + std::to_string(resultado.cargados)
-                  + " paciente(s) desde " + resultado.fuente;
+                  + " paciente(s) desde " + resultado.fuente
+                  + "; cola de sincronizacion asincronica activa";
         bitacora.agregar(e);
 
         std::cout << "  [EHR] Sistema listo. " << resultado.cargados
@@ -114,8 +139,9 @@ public:
 
     // ── Reintentar la conexion con la nube ────────────────────────
     bool reconectarNube() {
+        std::lock_guard<std::mutex> lock(mongoMtx);
         nubeActiva   = mongoAPI.estaConectado();
-        ultimoSyncOk = nubeActiva;
+        ultimoSyncOk = nubeActiva.load();
         registrarMongo("RECONEXION", nubeActiva);
         return nubeActiva;
     }
@@ -140,10 +166,11 @@ public:
         }
 
         p.recalcularSOFA();       // SOFA automatico
-        sincronizarInsercion(p);  // asigna mongoId si hay conexión
         hashPacientes.insertar(p);
         colaTriage.insertar(p);
+        indiceIds.insertar(p.idPaciente, p.nombre);
         if (p.enUCI) arbolUCI.insertar(p);
+        sincronizarInsercion(p);  // se encola; MongoDB lo recibe en segundo plano
 
         std::cout << "  [EHR] Paciente insertado: " << p.nombre
                   << " (ID=" << p.idPaciente << ", SOFA=" << p.scoreSOFA << ")\n";
@@ -168,6 +195,7 @@ public:
         double sofa  = p->scoreSOFA;
         hashPacientes.eliminar(idPaciente);      // invalida 'p'
         colaTriage.eliminar(idPaciente);
+        indiceIds.eliminar(idPaciente);
         if (enUCI) arbolUCI.eliminar(sofa, idPaciente);
 
         std::cout << "  [EHR] Paciente eliminado: " << idPaciente << "\n";
@@ -197,6 +225,7 @@ public:
 
         *p = nuevo;                      // actualiza el hash (misma lista)
         colaTriage.actualizarPaciente(nuevo);
+        indiceIds.insertar(idPaciente, nuevo.nombre);   // clave existente: actualiza el nombre
         if (nuevo.enUCI) arbolUCI.insertar(nuevo);
 
         sincronizarActualizacion(nuevo);
@@ -249,9 +278,17 @@ public:
         Paciente p = colaTriage.extraerUrgente();
         // Eliminar también de hash y árbol
         hashPacientes.eliminar(p.idPaciente);
+        indiceIds.eliminar(p.idPaciente);
         if (p.enUCI) arbolUCI.eliminar(p.scoreSOFA, p.idPaciente);
         sincronizarEliminacion(p.idPaciente);
         return p;
+    }
+
+    // ── Cierre ordenado: espera a que la cola envíe lo pendiente ──
+    void cerrar() {
+        size_t n = colaSync.pendientesCount();
+        if (n) std::cout << "  [EHR] Enviando " << n << " mensaje(s) pendiente(s) a MongoDB...\n";
+        colaSync.detener();
     }
 
     // ── Ranking UCI (más grave primero, por SOFA) ─────────────────
@@ -286,6 +323,9 @@ public:
                   << "  (carga=" << hashPacientes.carga() << ")\n";
         std::cout << "  │ Pacientes en UCI (RBT) : " << arbolUCI.tamanio()   << "\n";
         std::cout << "  │ Pacientes en Triage    : " << colaTriage.tamanio() << "\n";
+        std::cout << "  │ Índice B+ (IDs)        : " << indiceIds.tamanio()
+                  << "  (altura " << indiceIds.altura() << ")\n";
+        std::cout << "  │ Cola sync pendientes   : " << colaSync.pendientesCount() << "\n";
         std::cout << "  │ Nube MongoDB           : "
                   << (nubeActiva ? "✔ Activa" : "✘ Offline") << "\n";
         std::cout << "  └────────────────────────────────────────────\n\n";
@@ -300,5 +340,6 @@ public:
     ColaPrioridad&  cola()    { return colaTriage; }
     Grafo&          grafo()   { return grafoDerivaciones; }
     EventLog&       eventos() { return bitacora; }
-    MongoAPI&       mongo()   { return mongoAPI; }
+    ArbolBPlus&     indice()  { return indiceIds; }
+    ColaMensajes&   colaSincronizacion() { return colaSync; }
 };

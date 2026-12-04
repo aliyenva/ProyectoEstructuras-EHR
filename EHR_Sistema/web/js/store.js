@@ -4,6 +4,7 @@
 //   'backend'   (bool)           cambió la conexión con el backend C++
 //   'mutacion'  ({tipo, id, trace})  se modificó una estructura (alta/baja/cambio/despacho/grafo)
 //   'tab'       (nombre)         se mostró una pestaña principal o subpestaña
+//   'ir'        (nombre)         solicitud de cambiar a otra pestaña principal
 
 const oyentes = {};
 
@@ -20,7 +21,7 @@ export function emit(evento, datos) {
 export const state = {
   backend: null,        // true / false / null (desconocido)
   estado: null,         // última respuesta de /api/estado
-  tabActual: 'gestion',
+  tabActual: 'registro',
   subActual: 'arbol',
 };
 

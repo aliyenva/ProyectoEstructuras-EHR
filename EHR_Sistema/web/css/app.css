@@ -77,11 +77,67 @@ small { color: var(--muted); font-weight: 400; }
 main { padding: 18px 20px 60px; max-width: 1500px; margin: 0 auto; }
 .tab { display: none; }
 .tab.active { display: block; }
-.grid-gestion { display: grid; grid-template-columns: minmax(380px, 460px) 1fr; gap: 16px; align-items: start; }
+.registro-wrap { max-width: 1320px; margin: 0 auto; padding-top: 2vh; }
+/* Pantalla de registro más grande: tipografía, campos y espacios ampliados */
+#tab-registro .card { padding: 32px 40px; }
+#tab-registro h2 { font-size: 22px; }
+#tab-registro label { font-size: 14px; gap: 6px; }
+#tab-registro label small { font-size: 12px; }
+#tab-registro input, #tab-registro select { font-size: 16px; padding: 11px 13px; }
+#tab-registro input[type="checkbox"] { width: 20px; height: 20px; padding: 0; }
+#tab-registro .fields { gap: 18px 20px; }
+#tab-registro .sofa-grid { gap: 16px 20px; }
+#tab-registro fieldset.sofa { padding: 18px 22px 22px; }
+#tab-registro fieldset.sofa legend { font-size: 14px; }
+#tab-registro .sofa-total { min-width: 100px; padding: 12px 8px; }
+#tab-registro .sofa-total span { font-size: 40px; }
+#tab-registro .bar-row { font-size: 13px; grid-template-columns: 110px 1fr 16px; }
+#tab-registro .bar { height: 9px; }
+#tab-registro .actions { margin-top: 26px; justify-content: center; }
+#tab-registro .btn-primary, #tab-registro .btn-secondary { font-size: 16px; padding: 12px 28px; }
+#tab-registro .trace { justify-content: center; }
+#tab-registro .tchip { font-size: 14px; padding: 5px 14px; }
+/* Formulario en dos columnas: datos del paciente | parámetros SOFA */
+#form-paciente {
+  display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; align-items: start;
+}
+#tab-registro .card-head { justify-content: flex-start; margin-bottom: 6px; }
+#form-paciente .card-head, #form-paciente .actions, #form-paciente .trace,
+#form-paciente .req-note, #form-paciente .errbox { grid-column: 1 / -1; }
+
+/* Campos obligatorios y mensajes de validación */
+.ast { color: var(--red); font-weight: 700; margin-left: 2px; }
+.req-note { margin: 0 0 18px; font-size: 13px; color: var(--muted); text-align: left; }
+.err { color: var(--red); font-size: 12px; font-weight: 500; }
+input.invalid, select.invalid { border-color: var(--red); background: var(--red-l); }
+input.invalid:focus, select.invalid:focus { outline-color: var(--red-l); }
+.errbox {
+  background: var(--red-l); border: 1px solid #f4c7c3; border-left: 5px solid var(--red);
+  color: #8a1c14; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 14px;
+}
+.errbox ul { margin: 6px 0 0; padding-left: 20px; }
+#form-paciente fieldset.sofa { margin: 0; }
+.col-der { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.sofa-off {
+  border: 1px dashed var(--line); border-radius: 8px; padding: 12px 16px;
+  color: var(--muted); font-size: 13px; background: #fafcfe;
+}
+.riesgo { display: inline-block; border-radius: 12px; padding: 4px 12px; font-size: 13px; font-weight: 600; background: #eef1f5; color: var(--muted); }
+.riesgo.bajo { background: var(--green-l); color: #146c48; }
+.riesgo.bajo-medio, .riesgo.medio { background: var(--amber-l); color: #92400e; }
+.riesgo.alto { background: var(--red-l); color: var(--red); }
+.sofa-total.news-medio span { color: #b45309; }
+.sofa-total.news-alto span { color: var(--red); }
+.sofa-result > div:last-child { display: flex; flex-direction: column; gap: 6px; }
+.na { color: #a0aec0; font-style: italic; }
+@media (max-width: 900px) {
+  #form-paciente { grid-template-columns: 1fr; }
+  .col-der { margin-top: 14px; }
+}
 .grid-triaje  { display: grid; grid-template-columns: minmax(340px, 420px) 1fr; gap: 16px; align-items: start; }
 .grid-grafo   { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
 @media (max-width: 1000px) {
-  .grid-gestion, .grid-triaje, .grid-grafo { grid-template-columns: 1fr; }
+  .grid-triaje, .grid-grafo { grid-template-columns: 1fr; }
 }
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
@@ -263,3 +319,20 @@ svg text { font-family: inherit; }
 .toast { background: #fff; border-left: 5px solid var(--green); border-radius: 6px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); font-size: 13px; }
 .toast.err { border-left-color: var(--red); }
 .toast.warn { border-left-color: var(--amber); }
+
+/* ── Cola de mensajes ─────────────────────────────────────────── */
+.cola-flujo { display: grid; grid-template-columns: 150px 1fr 220px 170px; gap: 10px; align-items: stretch; margin: 6px 0 16px; }
+@media (max-width: 1000px) { .cola-flujo { grid-template-columns: 1fr; } }
+.cola-col { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fafcfe; position: relative; min-width: 0; }
+.cola-col h3 { margin: 0 0 6px; }
+.cola-col:not(:last-child)::after { content: "→"; position: absolute; right: -9px; top: 40%; color: var(--muted); font-weight: 700; }
+.cola-items { display: flex; gap: 6px; flex-wrap: wrap; min-height: 34px; }
+.msg { border-radius: 6px; padding: 4px 8px; font-size: 12px; background: var(--blue-l); color: var(--blue-d); border: 1px solid #c7dcf3; }
+.msg b { margin-right: 4px; }
+.msg.INSERT { background: var(--green-l); color: #146c48; border-color: #b3e2cb; }
+.msg.UPDATE { background: var(--amber-l); color: #92400e; border-color: #f3d089; }
+.msg.DELETE { background: var(--red-l); color: #8a1c14; border-color: #f4c7c3; }
+.msg.run { animation: pulse .9s ease-in-out infinite; }
+.estado-ok { color: var(--green); font-weight: 600; }
+.estado-fallido { color: var(--red); font-weight: 600; }
+#cola-pausar.on { background: var(--amber-l); border-color: var(--amber); color: #92400e; font-weight: 600; }

@@ -74,10 +74,10 @@ function dibujar(h, movIds) {
     const t1 = svg('text', { x: p.x, y: p.y - 2, 'text-anchor': 'middle', fill: '#fff', 'font-size': 12, 'font-weight': 700 }, g);
     t1.textContent = it.id.length > 7 ? it.id.slice(0, 6) + '…' : it.id;
     const t2 = svg('text', { x: p.x, y: p.y + 12, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10 }, g);
-    t2.textContent = `N${it.nivelTriage} · ${it.sofa}`;
+    t2.textContent = `N${it.nivelTriage} · ${it.news2 ?? '–'}`;
     const t3 = svg('text', { x: p.x, y: p.y - R - 5, 'text-anchor': 'middle', fill: '#64748b', 'font-size': 10 }, g);
     t3.textContent = `[${i}]`;
-    svg('title', {}, g).textContent = `${it.nombre}\nNivel ${it.nivelTriage} · SOFA ${it.sofa}`;
+    svg('title', {}, g).textContent = `${it.nombre}\nNivel ${it.nivelTriage} · NEWS2 ${it.news2 ?? 'sin signos (se asume 5)'}`;
   });
   if (h.items.length > MAX_VISIBLES) {
     const t = svg('text', { x: 10, y: alto - 8, fill: '#64748b', 'font-size': 11 }, s);

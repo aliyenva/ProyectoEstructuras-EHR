@@ -37,7 +37,10 @@ private:
     EHRManager& ehr;
     std::chrono::steady_clock::time_point inicio;
 
-    struct Instantanea { int splits; long rot; long inter; int uci; };
+    struct Instantanea {
+        int splits; long rot; long inter; int uci;
+        long bpSplits, bpFusiones, bpPrestamos; int bpAltura;
+    };
 
     // ── Respuestas ───────────────────────────────────────────────
     static HttpResponse json(int estado, const std::string& cuerpo) {
@@ -141,13 +144,47 @@ private:
             if (v < 0 || v > 24) return "scoreSOFA debe estar entre 0 y 24";
             p.scoreSOFA = v;   // SOFA manual (solo registros sin parametros)
         }
+
+        // Signos vitales (se toman a todos los pacientes)
+        leerSignos(j, p.signos);
+        std::string es = validarSignos(p.signos);
+        if (!es.empty()) return es;
+
+        // El SOFA solo se exige en UCI: el arbol Rojo-Negro lo usa como clave
+        if (p.enUCI && !p.sofaDisponible())
+            return "El SOFA es obligatorio para pacientes en UCI: complete los parametros clinicos";
+        return "";
+    }
+
+    // Lee los signos vitales presentes en 'j'. medido = estan los 3 obligatorios.
+    static void leerSignos(const std::string& j, SignosVitales& s) {
+        double v;
+        if (numero(j, "sistolica",   v)) s.sistolica   = (int)v;
+        if (numero(j, "saturacion",  v)) s.saturacion  = (int)v;
+        if (numero(j, "fc",          v)) s.fc          = (int)v;
+        if (numero(j, "fr",          v)) s.fr          = (int)v;
+        if (numero(j, "temperatura", v)) s.temperatura = v;
+        if (tiene(j, "oxigeno")) s.oxigeno = JSON::getBool(j, "oxigeno");
+        if (tiene(j, "alerta"))  s.alerta  = JSON::getBool(j, "alerta");
+        s.medido = s.sistolica > 0 && s.saturacion > 0 && s.fc > 0;
+    }
+
+    // Rangos fisiologicamente posibles (0 en opcionales = no medido)
+    static std::string validarSignos(const SignosVitales& s) {
+        if (s.sistolica != 0 && (s.sistolica < 40 || s.sistolica > 300)) return "Presion sistolica fuera de rango (40-300 mmHg)";
+        if (s.saturacion != 0 && (s.saturacion < 50 || s.saturacion > 100)) return "Saturacion fuera de rango (50-100 %)";
+        if (s.fc != 0 && (s.fc < 20 || s.fc > 250)) return "Frecuencia cardiaca fuera de rango (20-250 lpm)";
+        if (s.fr != 0 && (s.fr < 4 || s.fr > 70)) return "Frecuencia respiratoria fuera de rango (4-70 rpm)";
+        if (s.temperatura != 0 && (s.temperatura < 30 || s.temperatura > 44)) return "Temperatura fuera de rango (30-44 C)";
         return "";
     }
 
     // ── Instantaneas para el "trace" ─────────────────────────────
     Instantanea tomar() {
         return { ehr.hash().splits(), ehr.arbol().rotaciones(),
-                 ehr.cola().intercambios(), ehr.arbol().tamanio() };
+                 ehr.cola().intercambios(), ehr.arbol().tamanio(),
+                 ehr.indice().splits(), ehr.indice().fusiones(),
+                 ehr.indice().prestamos(), ehr.indice().altura() };
     }
 
     std::string trace(const Instantanea& a, const std::string& id) {
@@ -163,7 +200,15 @@ private:
           << ",\"tamanioAntes\":" << a.uci << ",\"tamanio\":" << b.uci << "}"
           << ",\"heap\":{\"intercambios\":" << (b.inter - a.inter)
           << ",\"tamanio\":" << ehr.cola().tamanio()
-          << ",\"movimientos\":" << ehr.cola().movimientosJson() << "}}";
+          << ",\"movimientos\":" << ehr.cola().movimientosJson() << "}"
+          << ",\"bplus\":{\"splits\":" << (b.bpSplits - a.bpSplits)
+          << ",\"fusiones\":" << (b.bpFusiones - a.bpFusiones)
+          << ",\"prestamos\":" << (b.bpPrestamos - a.bpPrestamos)
+          << ",\"alturaAntes\":" << a.bpAltura << ",\"altura\":" << b.bpAltura
+          << ",\"tamanio\":" << ehr.indice().tamanio() << "}"
+          << ",\"sync\":{\"encolado\":" << Out::boolean(ehr.nubeEstaActiva())
+          << ",\"pendientes\":" << ehr.colaSincronizacion().pendientesCount()
+          << ",\"pausada\":" << Out::boolean(ehr.colaSincronizacion().estaPausada()) << "}}";
         return o.str();
     }
 
@@ -201,6 +246,10 @@ private:
           << ",\"grafo\":{\"nodos\":" << ehr.grafo().numNodos()
           << ",\"aristas\":" << ehr.grafo().numAristas() << "}"
           << ",\"uptimeSeg\":" << seg
+          << ",\"indice\":{\"tamanio\":" << ehr.indice().tamanio()
+          << ",\"altura\":" << ehr.indice().altura() << "}"
+          << ",\"sync\":{\"pendientes\":" << ehr.colaSincronizacion().pendientesCount()
+          << ",\"pausada\":" << Out::boolean(ehr.colaSincronizacion().estaPausada()) << "}"
           << ",\"ultimoEvento\":" << ehr.eventos().ultimoId();
         return ok(o.str());
     }
@@ -227,7 +276,8 @@ private:
     HttpResponse buscar(const HttpRequest& req, const std::string& id) {
         std::string via = param(req, "via");
         if (via.empty()) via = "hash";
-        if (via != "hash" && via != "arbol") return error(400, "via debe ser 'hash' o 'arbol'");
+        if (via != "hash" && via != "arbol" && via != "bplus")
+            return error(400, "via debe ser 'hash', 'arbol' o 'bplus'");
 
         using clk = std::chrono::high_resolution_clock;
         std::ostringstream o;
@@ -246,6 +296,19 @@ private:
             pasos += Out::q("FNV-1a(\"" + id + "\") mod 2^nivel -> bucket " + std::to_string(bucket));
             pasos += "," + Out::q("Recorrer cadena del bucket: " + std::to_string(comps) + " comparacion(es)");
             o << "\"bucket\":" << bucket << ",";
+        } else if (via == "bplus") {
+            // Índice B+: baja de la raíz a una hoja; el dato completo se lee del hash
+            std::vector<std::string> camino;
+            auto t0 = clk::now();
+            bool esta = ehr.indice().buscar(id, &camino, &comps);
+            us = std::chrono::duration<double, std::micro>(clk::now() - t0).count();
+            if (esta) p = ehr.hash().buscar(id);
+            complejidad = "O(log n): altura " + std::to_string(ehr.indice().altura()) + ", orden "
+                        + std::to_string(ArbolBPlus::ORDEN);
+            for (size_t i = 0; i < camino.size(); i++) {
+                if (i) pasos += ",";
+                pasos += Out::q("Nivel " + std::to_string(i + 1) + ": " + camino[i]);
+            }
         } else {
             std::vector<std::string> camino;
             std::string sofaStr = param(req, "sofa");
@@ -293,8 +356,23 @@ private:
         Paciente p;
         std::string e = aplicarCuerpo(req.cuerpo, p);
         if (!e.empty()) return error(400, e);
-        if (p.idPaciente.empty()) return error(400, "idPaciente es obligatorio");
-        if (p.nombre.empty())     return error(400, "nombre es obligatorio");
+        // Campos obligatorios (el frontend los valida, pero el servidor no confia en el)
+        std::string j = JSON::aplanar(req.cuerpo);
+        std::vector<std::string> faltan;
+        if (p.idPaciente.empty())   faltan.push_back("idPaciente");
+        if (p.nombre.empty())       faltan.push_back("nombre");
+        if (!tiene(j, "edad"))      faltan.push_back("edad");
+        if (p.tipoSangre.empty())   faltan.push_back("tipoSangre");
+        if (p.diagnostico.empty())  faltan.push_back("diagnostico");
+        if (!tiene(j, "nivelTriage")) faltan.push_back("nivelTriage");
+        if (p.signos.sistolica  == 0) faltan.push_back("sistolica");
+        if (p.signos.saturacion == 0) faltan.push_back("saturacion");
+        if (p.signos.fc         == 0) faltan.push_back("fc");
+        if (!faltan.empty()) {
+            std::string lista;
+            for (size_t i = 0; i < faltan.size(); i++) lista += (i ? ", " : "") + faltan[i];
+            return error(400, "Campos obligatorios faltantes: " + lista);
+        }
         if (ehr.buscarPorId(p.idPaciente)) return error(409, "Ya existe un paciente con ID " + p.idPaciente);
 
         Instantanea antes = tomar();
@@ -341,6 +419,52 @@ private:
           << ",\"cardiovascular\":" << c.cardiovascular
           << ",\"neurologico\":" << c.neurologico
           << ",\"renal\":" << c.renal << "}";
+        return ok(o.str());
+    }
+
+    HttpResponse rangoIndice(const HttpRequest& req) {
+        std::string desde = param(req, "desde"), hasta = param(req, "hasta");
+        if (!desde.empty() && !hasta.empty() && hasta < desde)
+            return error(400, "'desde' debe ser menor o igual que 'hasta'");
+        int hojas = 0;
+        auto t0 = std::chrono::high_resolution_clock::now();
+        auto res = ehr.indice().rango(desde, hasta, &hojas);
+        double us = std::chrono::duration<double, std::micro>(
+            std::chrono::high_resolution_clock::now() - t0).count();
+        std::string s = "[";
+        for (size_t i = 0; i < res.size(); i++) {
+            if (i) s += ",";
+            const Paciente* p = ehr.hash().buscar(res[i].first);
+            s += p ? Out::pacienteMini(*p)
+                   : "{\"id\":" + Out::q(res[i].first) + ",\"nombre\":" + Out::q(res[i].second) + "}";
+        }
+        s += "]";
+        return ok("\"desde\":" + Out::q(desde) + ",\"hasta\":" + Out::q(hasta)
+                  + ",\"total\":" + std::to_string(res.size())
+                  + ",\"hojasVisitadas\":" + std::to_string(hojas)
+                  + ",\"microsegundos\":" + Out::num(us)
+                  + ",\"complejidad\":\"O(log n + k): baja a la primera hoja y recorre la lista enlazada\""
+                  + ",\"resultados\":" + s);
+    }
+
+    HttpResponse calcularNEWS2(const HttpRequest& req) {
+        std::string j = JSON::aplanar(req.cuerpo);
+        SignosVitales s;
+        leerSignos(j, s);
+        std::string e = validarSignos(s);
+        if (!e.empty()) return error(400, e);
+        ComponentesNEWS2 c = NEWS2::calcular(s);
+        std::ostringstream o;
+        o << "\"total\":" << c.total()
+          << ",\"riesgo\":" << Out::q(NEWS2::riesgo(c))
+          << ",\"completo\":" << Out::boolean(s.medido && s.fr > 0 && s.temperatura > 0)
+          << ",\"componentes\":{\"fr\":" << c.fr
+          << ",\"saturacion\":" << c.saturacion
+          << ",\"oxigeno\":" << c.oxigeno
+          << ",\"sistolica\":" << c.sistolica
+          << ",\"fc\":" << c.fc
+          << ",\"conciencia\":" << c.conciencia
+          << ",\"temperatura\":" << c.temperatura << "}";
         return ok(o.str());
     }
 
@@ -454,6 +578,9 @@ private:
         if (r == "sofa" && seg.size() == 3 && seg[2] == "calcular" && m == "POST")
             return calcularSOFA(req);
 
+        if (r == "news2" && seg.size() == 3 && seg[2] == "calcular" && m == "POST")
+            return calcularNEWS2(req);
+
         if (r == "triage") {
             if (seg.size() == 2 && m == "GET") return triage();
             if (seg.size() == 3 && seg[2] == "despachar" && m == "POST") return despacharPaciente();
@@ -463,6 +590,20 @@ private:
             if (seg[2] == "arbol") return ok("\"arbol\":" + ehr.arbol().exportarJson());
             if (seg[2] == "hash")  return ok("\"hash\":"  + ehr.hash().exportarJson());
             if (seg[2] == "heap")  return ok("\"heap\":"  + ehr.cola().exportarJson());
+            if (seg[2] == "bplus") return ok("\"bplus\":" + ehr.indice().exportarJson());
+            if (seg[2] == "cola")  return ok("\"cola\":"  + ehr.colaSincronizacion().exportarJson()
+                                             + ",\"nube\":" + Out::boolean(ehr.nubeEstaActiva()));
+        }
+
+        // Consulta por rango en el índice B+: /api/indice/rango?desde=P003&hasta=P010
+        if (r == "indice" && seg.size() == 3 && seg[2] == "rango" && m == "GET")
+            return rangoIndice(req);
+
+        // Pausar / reanudar el consumidor de la cola (demostración de asincronía)
+        if (r == "cola" && seg.size() == 3 && seg[2] == "pausar" && m == "POST") {
+            bool pausa = JSON::getBool(JSON::aplanar(req.cuerpo), "pausada");
+            ehr.colaSincronizacion().pausar(pausa);
+            return ok("\"pausada\":" + Out::boolean(pausa));
         }
 
         if (r == "grafo") return grafo(req, seg);
@@ -490,7 +631,8 @@ public:
             std::chrono::steady_clock::now() - t0).count();
 
         // No registrar el sondeo (ruido)
-        if (req.ruta != "/api/eventos" && req.ruta != "/api/estado") {
+        if (req.ruta != "/api/eventos" && req.ruta != "/api/estado" &&
+            req.ruta != "/api/estructuras/cola") {
             auto seg = segmentos(req.ruta);
             std::string estructura = "api";
             if (seg.size() > 1) {
@@ -498,6 +640,8 @@ public:
                 if (s == "pacientes") estructura = "hash";
                 else if (s == "triage") estructura = "heap";
                 else if (s == "grafo") estructura = "grafo";
+                else if (s == "indice") estructura = "bplus";
+                else if (s == "cola") estructura = "cola";
                 else if (s == "estructuras" && seg.size() > 2) estructura = seg[2];
             }
             Evento e;

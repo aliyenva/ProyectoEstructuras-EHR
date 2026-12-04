@@ -16,7 +16,8 @@
   </div>
 
   <nav class="tabs" id="tabs">
-    <button class="tab-btn active" data-tab="gestion">Gestión clínica</button>
+    <button class="tab-btn active" data-tab="registro">Registro de pacientes</button>
+    <button class="tab-btn" data-tab="expedientes">Expedientes</button>
     <button class="tab-btn" data-tab="triaje">Triaje <span class="count" id="cnt-triaje">0</span></button>
     <button class="tab-btn" data-tab="estructuras">Estructuras de datos</button>
   </nav>
@@ -33,29 +34,33 @@
 
 <main>
 
-  <!-- ═══════════════ GESTIÓN CLÍNICA ═══════════════ -->
-  <section id="tab-gestion" class="tab active">
-    <div class="grid-gestion">
+  <!-- ═══════════════ REGISTRO DE PACIENTES ═══════════════ -->
+  <section id="tab-registro" class="tab active">
+    <div class="registro-wrap">
 
       <!-- Formulario -->
-      <form class="card" id="form-paciente" autocomplete="off">
+      <form class="card" id="form-paciente" autocomplete="off" novalidate>
         <div class="card-head">
           <h2 id="form-titulo">Nuevo paciente</h2>
           <button type="button" class="btn-link hidden" id="btn-cancelar-edicion">Cancelar edición</button>
         </div>
 
+        <p class="req-note"><b class="ast">*</b> Campo obligatorio</p>
+        <div class="errbox hidden" id="form-errores" role="alert"></div>
+
         <div class="fields">
           <label>ID paciente
-            <input id="f-id" required maxlength="40" placeholder="P013 / DNI / QR">
+            <input id="f-id" maxlength="40" placeholder="P013 / DNI / QR">
           </label>
           <label class="span2">Nombre completo
-            <input id="f-nombre" required maxlength="80">
+            <input id="f-nombre" maxlength="80">
           </label>
           <label>Edad
-            <input id="f-edad" type="number" min="0" max="130" value="0">
+            <input id="f-edad" type="number" min="0" max="130" step="1" placeholder="0 – 130">
           </label>
           <label>Tipo de sangre
             <select id="f-sangre">
+              <option value="">Seleccione…</option>
               <option>O+</option><option>O-</option><option>A+</option><option>A-</option>
               <option>B+</option><option>B-</option><option>AB+</option><option>AB-</option>
             </select>
@@ -68,19 +73,43 @@
           </label>
           <label>Nivel de triaje
             <select id="f-triage">
+              <option value="">Seleccione…</option>
               <option value="1">1 · Crítico</option>
               <option value="2">2 · Emergencia</option>
               <option value="3">3 · Urgente</option>
               <option value="4">4 · Menos urgente</option>
-              <option value="5" selected>5 · No urgente</option>
+              <option value="5">5 · No urgente</option>
             </select>
           </label>
-          <label class="check"><input id="f-uci" type="checkbox"> Ingresa a UCI <small>(se indexa en el árbol Rojo-Negro)</small></label>
+          <label class="check"><input id="f-uci" type="checkbox"> Ingresa a UCI <small>(pide el SOFA y se indexa en el árbol Rojo-Negro)</small></label>
         </div>
 
-        <!-- SOFA automático -->
-        <fieldset class="sofa">
-          <legend>Parámetros clínicos · el SOFA se calcula solo</legend>
+        <div class="col-der">
+        <!-- Signos vitales: se toman a TODOS los pacientes -->
+        <fieldset class="sofa signos">
+          <legend>Signos vitales · el NEWS2 se calcula solo</legend>
+          <div class="sofa-grid">
+            <label>Presión sistólica <small>mmHg</small><input id="v-sistolica" type="number" min="40" max="300" step="1" placeholder="Ej. 120"></label>
+            <label>Saturación SpO₂ <small>%</small><input id="v-saturacion" type="number" min="50" max="100" step="1" placeholder="Ej. 97"></label>
+            <label>Frecuencia cardíaca <small>lpm</small><input id="v-fc" type="number" min="20" max="250" step="1" placeholder="Ej. 80"></label>
+            <label>Frecuencia respiratoria <small>rpm · opcional</small><input id="v-fr" type="number" min="4" max="70" step="1" placeholder="Ej. 16"></label>
+            <label>Temperatura <small>°C · opcional</small><input id="v-temperatura" type="number" min="30" max="44" step="0.1" placeholder="Ej. 36.8"></label>
+            <label class="check inline"><input id="v-oxigeno" type="checkbox"> Recibe oxígeno suplementario</label>
+            <label class="check inline span2"><input id="v-noalerta" type="checkbox"> No está alerta <small>(confuso, responde solo a voz/dolor o inconsciente)</small></label>
+          </div>
+          <div class="sofa-result">
+            <div class="sofa-total" id="news2-box"><span id="news2-total">–</span><small>NEWS2 / 20</small></div>
+            <div>
+              <div class="riesgo" id="news2-riesgo">Ingrese presión, saturación y frecuencia cardíaca</div>
+              <div class="small muted" id="news2-nota"></div>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- SOFA: solo pacientes que ingresan a UCI -->
+        <div class="sofa-off" id="sofa-off">El <b>SOFA</b> (falla de órganos, requiere análisis de laboratorio) solo se pide a pacientes que <b>ingresan a UCI</b>. Marque "Ingresa a UCI" para completarlo.</div>
+        <fieldset class="sofa hidden" id="sofa-fieldset">
+          <legend>Parámetros de UCI · el SOFA se calcula solo</legend>
           <label class="check hidden" id="row-usar-params">
             <input id="f-usar-params" type="checkbox">
             <span>Calcular SOFA con estos parámetros <small id="sofa-manual-nota"></small></span>
@@ -108,6 +137,7 @@
             <div class="sofa-bars" id="sofa-bars"></div>
           </div>
         </fieldset>
+        </div>
 
         <div class="actions">
           <button class="btn-primary" type="submit" id="btn-guardar">Registrar paciente</button>
@@ -115,8 +145,11 @@
         </div>
         <div class="trace hidden" id="trace-form"></div>
       </form>
+    </div>
+  </section>
 
-      <!-- Buscador + tabla -->
+  <!-- ═══════════════ EXPEDIENTES (BUSCAR / EDITAR / ELIMINAR) ═══════════════ -->
+  <section id="tab-expedientes" class="tab">
       <div class="col">
         <div class="card">
           <div class="card-head"><h2>Buscar expediente</h2></div>
@@ -126,6 +159,7 @@
           <div class="via-row">
             <span>Resolver búsqueda por ID mediante:</span>
             <label class="radio"><input type="radio" name="via" value="hash" checked> Tabla Hash <small>O(1)</small></label>
+            <label class="radio"><input type="radio" name="via" value="bplus"> Árbol B+ <small>índice O(log n)</small></label>
             <label class="radio"><input type="radio" name="via" value="arbol"> Árbol Rojo-Negro <small>solo UCI</small></label>
             <label class="sofa-clave hidden" id="lbl-sofa-clave">SOFA (clave) <input id="q-sofa" type="number" step="any" placeholder="opcional → O(log n)"></label>
           </div>
@@ -140,14 +174,13 @@
           <div class="table-wrap">
             <table id="tabla-pacientes">
               <thead><tr>
-                <th>ID</th><th>Nombre</th><th>Edad</th><th>Triaje</th><th>SOFA</th><th>UCI</th><th>Diagnóstico</th><th></th>
+                <th>ID</th><th>Nombre</th><th>Edad</th><th>Triaje</th><th>NEWS2</th><th>SOFA</th><th>UCI</th><th>Diagnóstico</th><th></th>
               </tr></thead>
               <tbody></tbody>
             </table>
           </div>
         </div>
       </div>
-    </div>
   </section>
 
   <!-- ═══════════════ TRIAJE ═══════════════ -->
@@ -170,10 +203,10 @@
           <h2>Cola de urgencias</h2>
           <span class="muted" id="triage-info"></span>
         </div>
-        <p class="hint">Orden de atención: nivel de triaje (1 primero), luego mayor SOFA, luego ID. Cambie el nivel de un paciente para ver cómo se reubica en el heap.</p>
+        <p class="hint">Orden de atención: nivel de triaje (1 primero), luego mayor NEWS2 (signos vitales; sin medir se asume 5), luego ID. Cambie el nivel de un paciente para ver cómo se reubica en el heap.</p>
         <div class="table-wrap">
           <table id="tabla-triaje">
-            <thead><tr><th>Orden</th><th>Pos. heap</th><th>ID</th><th>Paciente</th><th>Nivel</th><th>SOFA</th><th>UCI</th></tr></thead>
+            <thead><tr><th>Orden</th><th>Pos. heap</th><th>ID</th><th>Paciente</th><th>Nivel</th><th>NEWS2</th><th>UCI</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -188,6 +221,49 @@
       <button class="sub-btn" data-sub="hash">Tabla Hash lineal</button>
       <button class="sub-btn" data-sub="heap">Max-Heap</button>
       <button class="sub-btn" data-sub="grafo">Grafo de derivaciones</button>
+      <button class="sub-btn" data-sub="bplus">Árbol B+ (índice)</button>
+      <button class="sub-btn" data-sub="cola">Cola de mensajes <span class="count hidden" id="cnt-cola">0</span></button>
+    </div>
+
+    <div class="sub" id="sub-bplus">
+      <div class="card">
+        <div class="card-head"><h2>Árbol B+ · índice de expedientes por ID</h2><div class="stats" id="bplus-stats"></div></div>
+        <p class="hint">Simula el índice de una base de datos. Las claves viven ordenadas en las <b>hojas</b>, enlazadas entre sí (flechas). Los nodos internos solo guían la búsqueda. Orden 4: máximo 3 claves por nodo; al llenarse se divide (split), y al vaciarse presta o se fusiona.</p>
+        <div class="banner hidden" id="bplus-banner"></div>
+        <div class="svg-wrap" id="bplus-svg"></div>
+        <div class="toolbar sim">
+          <strong>Consulta por rango:</strong>
+          <input id="rango-desde" placeholder="Desde (ej. P003)">
+          <input id="rango-hasta" placeholder="Hasta (ej. P009)">
+          <button class="btn-primary" id="rango-buscar">Consultar</button>
+          <span class="muted small">La Tabla Hash no puede responder rangos: el B+ baja a la primera hoja y recorre la lista enlazada.</span>
+        </div>
+        <div id="rango-resultado" class="resultado hidden"></div>
+      </div>
+    </div>
+
+    <div class="sub" id="sub-cola">
+      <div class="card">
+        <div class="card-head">
+          <h2>Cola de mensajes · sincronización asincrónica con MongoDB</h2>
+          <button class="btn-secondary" id="cola-pausar">Pausar consumidor</button>
+        </div>
+        <p class="hint">Patrón productor-consumidor. Cada alta, cambio o baja <b>encola</b> un mensaje y responde al usuario de inmediato; un hilo trabajador lo envía a MongoDB en orden FIFO, con hasta 3 reintentos. Pause el consumidor y registre pacientes para ver cómo se acumulan los mensajes sin bloquear el sistema.</p>
+        <div class="stats-grid" id="cola-stats"></div>
+        <div class="cola-flujo">
+          <div class="cola-col"><h3>Productor</h3><div class="muted small">EHRManager (API / consola)</div></div>
+          <div class="cola-col ancho"><h3>Pendientes (FIFO)</h3><div class="cola-items" id="cola-pendientes"></div></div>
+          <div class="cola-col"><h3>Consumidor</h3><div id="cola-actual"></div></div>
+          <div class="cola-col"><h3>MongoDB</h3><div class="muted small" id="cola-nube"></div></div>
+        </div>
+        <h3>Historial (más reciente primero)</h3>
+        <div class="table-wrap">
+          <table id="tabla-cola">
+            <thead><tr><th>#</th><th>Tipo</th><th>Paciente</th><th>Estado</th><th>Intentos</th><th>HTTP</th><th>Duración</th><th>Encolado</th><th>Terminado</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <div class="sub active" id="sub-arbol">

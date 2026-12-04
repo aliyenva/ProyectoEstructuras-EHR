@@ -18,7 +18,7 @@ function tarjetaSiguiente(p) {
       <h3>${esc(p.nombre)} <small>(${esc(p.idPaciente)})</small></h3>
       <div class="meta">${badgeNivel(p.nivelTriage)} ${p.enUCI ? '<b class="uci-si">UCI</b>' : ''}
         · ${p.edad ? esc(p.edad) + ' años · ' : ''}Sangre ${esc(p.tipoSangre)}</div>
-      <div class="sofa-big">SOFA <b>${esc(p.scoreSOFA)}</b> ${p.sofaMedido ? '(calculado)' : '(manual)'}
+      <div class="sofa-big">NEWS2 <b>${p.news2 ?? 'sin signos'}</b> ${p.news2 !== null ? '(riesgo ' + esc(p.news2Riesgo) + ')' : '(se asume 5 hasta medirlos)'} · SOFA ${p.sofaDisponible ? esc(p.scoreSOFA) : 'no medido'}
         ${p.diagnostico ? '· ' + esc(p.diagnostico) : ''}</div>
       ${(p.alergias || []).length ? `<div class="small" style="margin-top:4px">⚠ Alergias: ${esc(p.alergias.join(', '))}</div>` : ''}
     </div>`;
@@ -51,7 +51,7 @@ async function cargar() {
           ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === p.nivelTriage ? 'selected' : ''}>${n}</option>`).join('')}
         </select>
       </td>
-      <td>${esc(p.sofa)}</td>
+      <td>${p.news2 !== null ? p.news2 : '<span class="na" title="Sin signos vitales: se asume 5">sin signos (5)</span>'}</td>
       <td>${p.enUCI ? '<span class="uci-si">UCI</span>' : '–'}</td>
     </tr>`).join('');
 }
@@ -79,7 +79,7 @@ async function despachar() {
     p1.className = 'done';
     const t = r.trace;
     await sleep(350);
-    pasoFlujo(flujo, `Max-Heap: extrae la raíz <b>${esc(r.paciente.nombre)}</b> (nivel ${r.paciente.nivelTriage}, SOFA ${esc(r.paciente.scoreSOFA)}) · ${t.heap.intercambios} intercambio(s) para reorganizar`, 'done');
+    pasoFlujo(flujo, `Max-Heap: extrae la raíz <b>${esc(r.paciente.nombre)}</b> (nivel ${r.paciente.nivelTriage}, NEWS2 ${r.paciente.news2 ?? 'sin signos'}) · ${t.heap.intercambios} intercambio(s) para reorganizar`, 'done');
     await sleep(350);
     pasoFlujo(flujo, `Tabla Hash: elimina del bucket ${t.hash.bucket} (${t.hash.elementos} registros restantes, carga ${t.hash.carga})`, 'done');
     await sleep(350);
@@ -87,9 +87,18 @@ async function despachar() {
       ? `Árbol Rojo-Negro: elimina por clave (SOFA ${esc(r.paciente.scoreSOFA)}, ${esc(r.paciente.idPaciente)}) · ${t.arbol.tamanioAntes} → ${t.arbol.tamanio} nodos · ${t.arbol.rotaciones} rotación(es)`
       : 'Árbol Rojo-Negro: sin cambios (el paciente no estaba en UCI)', 'done');
     await sleep(350);
-    const pm = pasoFlujo(flujo, 'MongoDB: sincronizando <code>DELETE</code> en la nube…', 'run');
+    pasoFlujo(flujo, `Índice B+: elimina el ID ${esc(r.paciente.idPaciente)}${t.bplus.fusiones ? ' · ' + t.bplus.fusiones + ' fusión(es)' : ''}${t.bplus.prestamos ? ' · ' + t.bplus.prestamos + ' préstamo(s)' : ''}`, 'done');
+    await sleep(350);
+    if (!t.sync.encolado) {
+      pasoFlujo(flujo, 'MongoDB sin conexión: la baja queda solo en memoria', 'done');
+      toast(`Atendido: ${r.paciente.nombre} (nivel ${r.paciente.nivelTriage})`);
+      emit('mutacion', { tipo: 'despachar', id: r.paciente.idPaciente, trace: r.trace, origen: 'triaje' });
+      return;
+    }
+    pasoFlujo(flujo, `Cola de mensajes: <code>DELETE ${esc(r.paciente.idPaciente)}</code> encolado (${t.sync.pendientes} en espera). El backend ya respondió; la nube se actualiza en segundo plano.`, 'done');
+    const pm = pasoFlujo(flujo, t.sync.pausada ? 'Consumidor en pausa: el mensaje espera en la cola…' : 'Consumidor: enviando <code>DELETE</code> a MongoDB…', 'run');
     // La llamada a Mongo ya ocurrió dentro del backend; se consulta la bitácora para confirmarla
-    await sleep(500);
+    await sleep(t.sync.pausada ? 300 : 2500);   // la nube tarda ~0.5-1.5 s
     try {
       const ev = await get('/api/eventos?desde=0');
       const m = ev.eventos.filter((e) => e.tipo === 'mongo' && e.metodo === 'DELETE').pop();

@@ -8,12 +8,16 @@ import { iniciarArbol, refrescarArbol } from './viz/arbol.js';
 import { refrescarHash } from './viz/hash.js';
 import { iniciarHeap, refrescarHeap } from './viz/heap.js';
 import { iniciarGrafo, refrescarGrafo } from './viz/grafo.js';
+import { iniciarBPlus, refrescarBPlus } from './viz/bplus.js';
+import { iniciarCola, refrescarCola } from './viz/cola.js';
 
 const REFRESCO = {
   arbol: refrescarArbol,
   hash: refrescarHash,
   heap: refrescarHeap,
   grafo: refrescarGrafo,
+  bplus: refrescarBPlus,
+  cola: refrescarCola,
 };
 
 /** Refresca solo el visualizador visible (los demás se actualizan al abrirlos) */
@@ -37,6 +41,7 @@ function mostrarSub(nombre) {
 }
 
 $$('.tab-btn').forEach((b) => b.addEventListener('click', () => mostrarTab(b.dataset.tab)));
+on('ir', mostrarTab);
 $$('.sub-btn').forEach((b) => b.addEventListener('click', () => mostrarSub(b.dataset.sub)));
 
 // Cada operación que modifica estructuras actualiza el visualizador visible
@@ -57,3 +62,5 @@ iniciarTriaje();
 iniciarArbol();
 iniciarHeap();
 iniciarGrafo();
+iniciarBPlus();
+iniciarCola();

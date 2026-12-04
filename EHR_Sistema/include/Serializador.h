@@ -56,7 +56,19 @@ inline std::string pacienteJson(const Paciente& p) {
         o << q(p.alergias[i]);
     }
     o << "],\"nivelTriage\":" << p.nivelTriage
-      << ",\"scoreSOFA\":"    << num(p.scoreSOFA)
+      << ",\"scoreSOFA\":"    << (p.sofaDisponible() ? num(p.scoreSOFA) : std::string("null"))
+      << ",\"sofaDisponible\":" << boolean(p.sofaDisponible())
+      << ",\"signos\":{\"medido\":" << boolean(p.signos.medido)
+      << ",\"sistolica\":"    << p.signos.sistolica
+      << ",\"saturacion\":"   << p.signos.saturacion
+      << ",\"fc\":"           << p.signos.fc
+      << ",\"fr\":"           << p.signos.fr
+      << ",\"temperatura\":"  << num(p.signos.temperatura)
+      << ",\"oxigeno\":"      << boolean(p.signos.oxigeno)
+      << ",\"alerta\":"       << boolean(p.signos.alerta) << "}"
+      << ",\"news2\":"        << (p.signos.medido ? std::to_string(p.news2()) : std::string("null"))
+      << ",\"news2Riesgo\":"  << q(p.signos.medido ? NEWS2::riesgo(NEWS2::calcular(p.signos)) : "sin medir")
+      << ",\"news2Completo\":" << boolean(p.signos.medido && p.signos.fr > 0 && p.signos.temperatura > 0)
       << ",\"enUCI\":"        << boolean(p.enUCI)
       << ",\"mongoId\":"      << q(p.mongoId)
       << ",\"sofaMedido\":"   << boolean(p.sofaParams.medido)

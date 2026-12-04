@@ -59,12 +59,25 @@ export function chipsTrace(t) {
   if (t.heap) {
     c.push(`<span class="tchip">Heap: ${t.heap.intercambios} intercambio(s) · ${t.heap.tamanio} en cola</span>`);
   }
+  if (t.bplus) {
+    const b = t.bplus, cambios = [];
+    if (b.splits) cambios.push(`${b.splits} split(s)`);
+    if (b.prestamos) cambios.push(`${b.prestamos} préstamo(s)`);
+    if (b.fusiones) cambios.push(`${b.fusiones} fusión(es)`);
+    if (b.altura !== b.alturaAntes) cambios.push(`altura ${b.alturaAntes} → ${b.altura}`);
+    c.push(`<span class="tchip${b.splits || b.fusiones ? ' split' : ''}">Índice B+: ${cambios.length ? cambios.join(' · ') : 'sin reorganizar'} · ${b.tamanio} IDs</span>`);
+  }
+  if (t.sync) {
+    c.push(t.sync.encolado
+      ? `<span class="tchip">Cola → MongoDB: mensaje encolado · ${t.sync.pendientes} en espera${t.sync.pausada ? ' (consumidor en pausa)' : ''}</span>`
+      : '<span class="tchip">MongoDB sin conexión: cambio solo local</span>');
+  }
   return c.join('');
 }
 
 /** Orden de atención del heap (misma regla que ColaPrioridad.h) */
 export function ordenTriaje(a, b) {
   if (a.nivelTriage !== b.nivelTriage) return a.nivelTriage - b.nivelTriage;
-  if (a.sofa !== b.sofa) return b.sofa - a.sofa;
+  if (a.urgencia !== b.urgencia) return b.urgencia - a.urgencia;   // mayor NEWS2 primero
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }

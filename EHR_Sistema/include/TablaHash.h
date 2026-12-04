@@ -119,7 +119,11 @@ public:
         tabla[b].push_back(p);
         numElementos++;
 
-        if (factorCarga() > CARGA_MAX) dividir();
+        // Dividir hasta volver bajo el umbral. Con un solo split por
+        // inserción la carga podía quedar por encima de CARGA_MAX (lo
+        // detectó tests/pruebas.cpp). Sigue siendo O(1) amortizado: cada
+        // split agrega un bucket y solo redistribuye una cadena.
+        while (factorCarga() > CARGA_MAX) dividir();
     }
 
     // ── Buscar por ID ────────────────────────────────────────────

@@ -89,6 +89,27 @@ static ParametrosSOFA leerParametrosSOFA() {
     return p;
 }
 
+// Pide los signos vitales (todos los pacientes) y muestra el NEWS2.
+// PA sistolica, SpO2 y FC son obligatorios; FR y temperatura: Enter = no medido.
+static SignosVitales leerSignosVitales() {
+    std::cout << "\n  ── Signos vitales (NEWS2 automático) ──\n";
+    SignosVitales s;
+    s.sistolica  = leerEntero("Presión sistólica (mmHg, 40-300) : ", 40, 300);
+    s.saturacion = leerEntero("Saturación SpO2 (%, 50-100)      : ", 50, 100);
+    s.fc         = leerEntero("Frecuencia cardíaca (lpm, 20-250): ", 20, 250);
+    s.fr          = (int)leerDoubleDef("Frecuencia respiratoria (rpm, 0 = no medida)", 0);
+    s.temperatura = leerDoubleDef("Temperatura (°C, 0 = no medida)          ", 0);
+    std::string o = leerLinea("¿Recibe oxígeno suplementario? (s/n)      : ");
+    s.oxigeno = (o == "s" || o == "S");
+    std::string a = leerLinea("¿Está alerta / consciente? (s/n) [s]      : ");
+    s.alerta = !(a == "n" || a == "N");
+    s.medido = true;
+
+    ComponentesNEWS2 c = NEWS2::calcular(s);
+    std::cout << "\n  NEWS2 calculado = " << c.total() << "  (riesgo " << NEWS2::riesgo(c) << ")\n";
+    return s;
+}
+
 // ── Sub-menú: Insertar paciente ───────────────────────────────────
 static void menuInsertar(EHRManager& ehr) {
     encabezado("INSERTAR NUEVO PACIENTE");
@@ -98,13 +119,16 @@ static void menuInsertar(EHRManager& ehr) {
     p.nombre      = leerLinea("Nombre completo        : ");
     p.tipoSangre  = leerLinea("Tipo de sangre (ej A+) : ");
     p.edad        = leerEntero("Edad (0-130)           : ", 0, 130);
-    p.diagnostico = leerLinea("Diagnóstico (opcional)  : ");
+    p.diagnostico = leerLinea("Diagnóstico            : ");
     p.nivelTriage = leerEntero("Nivel Triage (1=crítico, 5=leve): ", 1, 5);
-    p.sofaParams  = leerParametrosSOFA();
-    p.recalcularSOFA();
+    p.signos      = leerSignosVitales();
 
-    std::string uci = leerLinea("¿Está en UCI? (s/n)   : ");
+    std::string uci = leerLinea("¿Ingresa a UCI? (s/n) : ");
     p.enUCI = (uci == "s" || uci == "S");
+    if (p.enUCI) {                       // SOFA solo para UCI
+        p.sofaParams = leerParametrosSOFA();
+        p.recalcularSOFA();
+    }
 
     std::string alergiasStr = leerLinea("Alergias (separar con ; o vacío): ");
     if (!alergiasStr.empty()) {
@@ -168,15 +192,21 @@ static void menuActualizarGravedad(EHRManager& ehr) {
         return;
     }
     std::cout << "\n  Actual → Triage: " << p->nivelTriage
-              << " | SOFA: " << p->scoreSOFA
+              << " | NEWS2: " << (p->signos.medido ? std::to_string(p->news2()) : std::string("sin medir"))
+              << " | SOFA: " << (p->sofaDisponible() ? std::to_string(p->scoreSOFA) : std::string("no medido"))
               << " | UCI: " << (p->enUCI ? "Sí" : "No") << "\n\n";
 
-    int    nuevoTriage = leerEntero("Nuevo nivel Triage (1–5): ", 1, 5);
-    ParametrosSOFA params = leerParametrosSOFA();
-    std::string uci    = leerLinea("¿Pasa a UCI? (s/n)       : ");
-    bool   pasaUCI     = (uci == "s" || uci == "S");
+    Paciente n = *p;
+    n.nivelTriage = leerEntero("Nuevo nivel Triage (1–5): ", 1, 5);
+    n.signos      = leerSignosVitales();
+    std::string uci = leerLinea("¿Está / pasa a UCI? (s/n): ");
+    n.enUCI = (uci == "s" || uci == "S");
+    if (n.enUCI) {                       // SOFA solo para UCI
+        n.sofaParams = leerParametrosSOFA();
+        n.recalcularSOFA();
+    }
 
-    ehr.actualizarGravedad(id, nuevoTriage, params, pasaUCI);
+    ehr.actualizar(id, n);
     std::cout << "  ✔ Gravedad actualizada. Estructuras re-balanceadas.\n";
     pausar();
 }
@@ -305,6 +335,7 @@ static void menuPrincipal(EHRManager& ehr) {
             case 7: menuListarTodos(ehr);           break;
             case 8: menuVisualizarEstructuras(ehr); break;
             case 0:
+                ehr.cerrar();   // drena la cola de sincronización antes de salir
                 std::cout << "\n  Cerrando sistema EHR. ¡Hasta pronto!\n\n";
                 return;
         }
