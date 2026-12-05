@@ -40,7 +40,12 @@ function mostrarSub(nombre) {
   refrescarVisible();
 }
 
-$$('.tab-btn').forEach((b) => b.addEventListener('click', () => mostrarTab(b.dataset.tab)));
+$$('.tab-btn').forEach((b) => b.addEventListener('click', () => {
+  // La pestaña "Registro de pacientes" siempre abre un formulario nuevo
+  // (si se estaba editando, gestion.js pide confirmar antes de descartar)
+  if (b.dataset.tab === 'registro') emit('nuevo-registro');
+  mostrarTab(b.dataset.tab);
+}));
 on('ir', mostrarTab);
 $$('.sub-btn').forEach((b) => b.addEventListener('click', () => mostrarSub(b.dataset.sub)));
 

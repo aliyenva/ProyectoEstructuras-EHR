@@ -5,6 +5,7 @@
 //   'mutacion'  ({tipo, id, trace})  se modificó una estructura (alta/baja/cambio/despacho/grafo)
 //   'tab'       (nombre)         se mostró una pestaña principal o subpestaña
 //   'ir'        (nombre)         solicitud de cambiar a otra pestaña principal
+//   'nuevo-registro' ()          clic en la pestaña "Registro de pacientes" (sale del modo edición)
 
 const oyentes = {};
 

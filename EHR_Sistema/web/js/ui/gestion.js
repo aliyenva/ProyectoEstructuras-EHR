@@ -237,9 +237,12 @@ function limpiarFormulario() {
   $('#form-paciente').reset();
   limpiarErrores();
   $('#f-id').readOnly = false;
+  instantanea = null;
   $('#form-titulo').textContent = 'Nuevo paciente';
   $('#btn-guardar').textContent = 'Registrar paciente';
   $('#btn-cancelar-edicion').classList.add('hidden');
+  $('#btn-limpiar').classList.remove('hidden');
+  $('#banner-edicion').classList.add('hidden');
   $('#row-usar-params').classList.add('hidden');
   $('#sofa-grid').classList.remove('off');
   $('#trace-form').classList.add('hidden');
@@ -249,9 +252,35 @@ function limpiarFormulario() {
   calcularNEWS2();
 }
 
+// ── Modo edición: detectar cambios sin guardar ───────────────────
+let instantanea = null;   // cuerpo del formulario al abrir la edición
+
+function hayCambios() {
+  return !!editando && instantanea !== null && JSON.stringify(cuerpoFormulario()) !== instantanea;
+}
+
+/** Pide confirmación si hay cambios sin guardar. Devuelve true si se puede salir. */
+function confirmarDescartar() {
+  return !hayCambios() || confirm(`Hay cambios sin guardar en el expediente ${editando}. ¿Descartarlos?`);
+}
+
+/** Botón "Cancelar": descarta la edición y vuelve a Expedientes */
+function cancelarEdicion() {
+  if (!confirmarDescartar()) return;
+  limpiarFormulario();
+  emit('ir', 'expedientes');
+}
+
+/** Clic en la pestaña "Registro de pacientes": siempre abre un formulario nuevo */
+function abrirRegistroNuevo() {
+  if (!editando) return;
+  if (confirmarDescartar()) limpiarFormulario();
+}
+
 function editar(id) {
   const p = pacientes.find((x) => x.idPaciente === id);
   if (!p) return;
+  if (editando && editando !== id && !confirmarDescartar()) { emit('ir', 'registro'); return; }
   limpiarErrores();
   editando = id; pacienteEdit = p;
   $('#f-id').value = p.idPaciente; $('#f-id').readOnly = true;
@@ -267,6 +296,10 @@ function editar(id) {
   $('#form-titulo').textContent = `Editar paciente ${p.idPaciente}`;
   $('#btn-guardar').textContent = 'Guardar cambios';
   $('#btn-cancelar-edicion').classList.remove('hidden');
+  $('#btn-limpiar').classList.add('hidden');
+  const banner = $('#banner-edicion');
+  banner.innerHTML = `✎ Editando el expediente <b>${esc(p.idPaciente)}</b> · ${esc(p.nombre)}. Los cambios no se guardan hasta pulsar <b>Guardar cambios</b>.`;
+  banner.classList.remove('hidden');
 
   escribirSignos(p.signos);
 
@@ -279,6 +312,7 @@ function editar(id) {
   actualizarVisibilidadSOFA();
   calcularSOFA();
   calcularNEWS2();
+  instantanea = JSON.stringify(cuerpoFormulario());   // punto de comparación para "cambios sin guardar"
   emit('ir', 'registro');          // el formulario está en otra pantalla
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -437,7 +471,8 @@ export function iniciarGestion() {
   instalarValidacion();
   $('#form-paciente').addEventListener('submit', guardar);
   $('#btn-limpiar').addEventListener('click', limpiarFormulario);
-  $('#btn-cancelar-edicion').addEventListener('click', limpiarFormulario);
+  $('#btn-cancelar-edicion').addEventListener('click', cancelarEdicion);
+  on('nuevo-registro', abrirRegistroNuevo);   // clic en la pestaña "Registro de pacientes"
   $('#btn-refrescar').addEventListener('click', () => cargarLista());
 
   $$('#sofa-grid input, #sofa-grid select').forEach((el) => {

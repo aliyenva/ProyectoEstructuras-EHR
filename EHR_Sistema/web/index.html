@@ -42,8 +42,8 @@
       <form class="card" id="form-paciente" autocomplete="off" novalidate>
         <div class="card-head">
           <h2 id="form-titulo">Nuevo paciente</h2>
-          <button type="button" class="btn-link hidden" id="btn-cancelar-edicion">Cancelar edición</button>
         </div>
+        <div class="banner-edicion hidden" id="banner-edicion"></div>
 
         <p class="req-note"><b class="ast">*</b> Campo obligatorio</p>
         <div class="errbox hidden" id="form-errores" role="alert"></div>
@@ -142,6 +142,7 @@
         <div class="actions">
           <button class="btn-primary" type="submit" id="btn-guardar">Registrar paciente</button>
           <button class="btn-secondary" type="button" id="btn-limpiar">Limpiar</button>
+          <button class="btn-secondary hidden" type="button" id="btn-cancelar-edicion">Cancelar</button>
         </div>
         <div class="trace hidden" id="trace-form"></div>
       </form>
